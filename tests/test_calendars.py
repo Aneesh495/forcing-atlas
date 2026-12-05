@@ -184,3 +184,22 @@ def test_iso_negative_year() -> None:
     date = parse_iso_date("-0001-12-31")
     assert date.year == -1
     assert date.month == 12
+
+
+def test_window_mean_rejects_duplicate_years_inside_the_window() -> None:
+    # Only two of four years are present, despite four finite rows.
+    with pytest.raises(CalendarError, match="duplicate years"):
+        window_mean([2000, 2000, 2001, 2001], [0.0, 2.0, 4.0, 6.0], 2000, 2003)
+
+    # A missing sample still occupies its year's slot; it isn't a second record.
+    with pytest.raises(CalendarError, match="duplicate years"):
+        window_mean([2000, 2000, 2001], [np.nan, 2.0, 4.0], 2000, 2001)
+
+    assert window_mean([2001, 1999, 2000, 1999], [4.0, 0.0, 2.0, 9.0], 2000, 2001) == 3.0
+
+
+def test_window_mean_requires_paired_one_dimensional_series() -> None:
+    with pytest.raises(CalendarError, match="paired one-dimensional"):
+        window_mean([2000, 2001], [1.0], 2000, 2001)
+    with pytest.raises(CalendarError, match="paired one-dimensional"):
+        window_mean([[2000, 2001]], [[1.0, 2.0]], 2000, 2001)
