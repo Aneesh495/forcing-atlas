@@ -290,8 +290,8 @@ def window_mean(years: np.ndarray, values: np.ndarray, start_year: int, end_year
     """Mean of finite annual values inside an inclusive year window.
 
     The window must contain at least `min_fraction` of its years as finite
-    samples. Otherwise the baseline is unsupported and the caller must not
-    invent a climatology.
+    samples. Duplicate year labels in the window are invalid. Otherwise an
+    under-covered baseline is unsupported and must not be filled in.
     """
 
     if end_year < start_year:
@@ -300,8 +300,14 @@ def window_mean(years: np.ndarray, values: np.ndarray, start_year: int, end_year
         raise CalendarError("min_fraction must be in (0, 1]")
     year_arr = np.asarray(years, dtype=np.int64)
     value_arr = np.asarray(values, dtype=np.float64)
+    if year_arr.ndim != 1 or year_arr.shape != value_arr.shape:
+        raise CalendarError("baseline years and values must be paired one-dimensional series")
     expected = end_year - start_year + 1
-    mask = (year_arr >= start_year) & (year_arr <= end_year) & np.isfinite(value_arr)
+    in_window = (year_arr >= start_year) & (year_arr <= end_year)
+    window_years = year_arr[in_window]
+    if np.unique(window_years).size != window_years.size:
+        raise CalendarError(f"baseline window {start_year}-{end_year} contains duplicate years")
+    mask = in_window & np.isfinite(value_arr)
     count = int(np.count_nonzero(mask))
     if count / expected < min_fraction:
         raise MissingDataError(
