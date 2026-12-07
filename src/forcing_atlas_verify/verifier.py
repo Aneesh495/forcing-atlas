@@ -64,7 +64,7 @@ def _check_volcanic_sign(record: dict) -> None:
         if int(item_year) == year:
             value = None if item_value is None else float(item_value)
             break
-    if value is None:
+    if value is None or not math.isfinite(value):
         raise Rejected(f"wrong forcing sign: volcanic series has no finite value in {year}")
     # IGCC volcanic ERF is negative during large eruptions. A flipped series is positive.
     if value >= 0.0:
@@ -92,6 +92,8 @@ def _check_scenario_units(record: dict) -> None:
 
 
 def verify_document(document: dict, *, expected_commit: str | None = None) -> None:
+    if not isinstance(document, dict):
+        raise Rejected("corrupt evidence: expected a JSON object")
     if document.get("format") != "forcing-atlas-evidence/1":
         raise Rejected(f"source mismatch: format is {document.get('format')}")
     if expected_commit is not None and document.get("source_commit") != expected_commit:
@@ -111,16 +113,23 @@ def verify_document(document: dict, *, expected_commit: str | None = None) -> No
     seeds = document["campaign"]["seed_holdout_rmse_k"]
     if len(seeds) < 3:
         raise Rejected("campaign stored fewer than three seed scores")
-    recomputed = sum(float(value) for value in seeds) / len(seeds)
+    scores = [float(value) for value in seeds]
     reported = float(document["campaign"]["mean_seed_holdout_rmse_k"])
+    if any(not math.isfinite(score) or score < 0 for score in [*scores, reported]):
+        raise Rejected("campaign RMSE scores must be finite and non-negative")
+    recomputed = math.fsum(score / len(scores) for score in scores)
     if abs(recomputed - reported) > 1.0e-6:
         raise Rejected(
             f"campaign mean RMSE {reported} does not match the recomputed seed mean {recomputed}"
         )
 
 
+def _reject_nonfinite_constant(token: str) -> None:
+    raise Rejected(f"corrupt evidence: non-finite JSON constant {token}")
+
+
 def verify_path(path: Path, *, expected_commit: str | None = None) -> None:
-    document = json.loads(path.read_text())
+    document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite_constant)
     verify_document(document, expected_commit=expected_commit)
 
 
@@ -134,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     except Rejected as exc:
         print(exc.reason)
         return 1
-    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as exc:
         print(f"corrupt evidence: {exc}")
         return 1
     print("verified")
