@@ -98,3 +98,30 @@ def test_corrupt_file_is_rejected(tmp_path: Path) -> None:
     completed = _run(path)
     assert completed.returncode != 0
     assert "corrupt" in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("case", "fragment"),
+    [
+        ("nan_anomaly", "non-finite JSON constant NaN"),
+        ("infinite_scenario", "non-finite JSON constant Infinity"),
+        ("negative_rmse", "RMSE"),
+        ("missing_volcanic_sample", "corrupt evidence"),
+    ],
+)
+def test_numeric_damage_is_rejected(tmp_path: Path, case: str, fragment: str) -> None:
+    document = _document()
+    if case == "nan_anomaly":
+        document["anomaly_records"][0]["values"][0] = float("nan")
+    elif case == "infinite_scenario":
+        document["scenarios"][0]["values"][0] = float("inf")
+    elif case == "negative_rmse":
+        document["campaign"]["seed_holdout_rmse_k"] = [-0.4, -0.5, -0.6]
+        document["campaign"]["mean_seed_holdout_rmse_k"] = -0.5
+    elif case == "missing_volcanic_sample":
+        document["volcanic"]["values"].pop()
+    path = tmp_path / "numeric-damage.json"
+    path.write_text(json.dumps(document))
+    completed = _run(path, "abc")
+    assert completed.returncode != 0
+    assert fragment in completed.stdout
