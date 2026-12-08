@@ -89,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--particles", type=int, default=16)
     args = parser.parse_args(argv)
+    if args.particles < 1:
+        parser.error("--particles must be positive")
     if args.command == "acquire":
         return _acquire()
     if args.command in {"calibrate", "hindcast"}:
