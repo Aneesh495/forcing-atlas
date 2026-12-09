@@ -91,6 +91,15 @@ def _check_scenario_units(record: dict) -> None:
         raise Rejected(f"modified scenario units: {record['id']} has unrecognized unit {unit}")
 
 
+def _required_records(document: dict, field: str) -> list[dict]:
+    records = document.get(field)
+    if not isinstance(records, list) or not records:
+        raise Rejected(f"corrupt evidence: {field} must be a nonempty list")
+    if any(not isinstance(record, dict) for record in records):
+        raise Rejected(f"corrupt evidence: {field} must contain only objects")
+    return records
+
+
 def verify_document(document: dict, *, expected_commit: str | None = None) -> None:
     if not isinstance(document, dict):
         raise Rejected("corrupt evidence: expected a JSON object")
@@ -100,13 +109,13 @@ def verify_document(document: dict, *, expected_commit: str | None = None) -> No
         raise Rejected(
             f"source mismatch: evidence commit {document.get('source_commit')} != {expected_commit}"
         )
-    for record in document["anomaly_records"]:
+    for record in _required_records(document, "anomaly_records"):
         _check_baseline(record)
-    for record in document["proxy_records"]:
+    for record in _required_records(document, "proxy_records"):
         _check_proxy(record)
     _check_split(document["campaign"])
     _check_volcanic_sign(document["volcanic"])
-    for record in document["scenarios"]:
+    for record in _required_records(document, "scenarios"):
         _check_scenario_units(record)
     # Recompute the reported ensemble RMSE from the stored per-seed scores.
     # A stored pass boolean is ignored.
