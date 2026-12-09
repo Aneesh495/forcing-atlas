@@ -125,3 +125,15 @@ def test_numeric_damage_is_rejected(tmp_path: Path, case: str, fragment: str) ->
     completed = _run(path, "abc")
     assert completed.returncode != 0
     assert fragment in completed.stdout
+
+
+@pytest.mark.parametrize("field", ["anomaly_records", "proxy_records", "scenarios"])
+@pytest.mark.parametrize("empty", [[], {}])
+def test_required_evidence_sections_cannot_be_skipped(tmp_path: Path, field: str, empty) -> None:
+    document = _document()
+    document[field] = empty
+    path = tmp_path / "incomplete.json"
+    path.write_text(json.dumps(document))
+    completed = _run(path, "abc")
+    assert completed.returncode == 1
+    assert f"{field} must be a nonempty list" in completed.stdout
