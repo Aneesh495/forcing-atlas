@@ -88,23 +88,25 @@ class DiskReport:
 
 def measure(root: Path | None = None) -> DiskReport:
     base = root or project_root()
-    by_directory: dict[str, int] = {}
-    # Files that sit directly in the root are part of the checkout.
-    loose = 0
-    if base.exists():
-        for child in base.iterdir():
-            if child.is_symlink():
-                continue
-            if child.is_file():
-                loose += _file_bytes(child)
-    by_directory["root_files"] = loose
-    used = loose
-    for relative in COUNTED_DIRS:
-        path = base / relative
-        size = directory_bytes(path)
-        by_directory[relative] = size
-        used += size
-    return DiskReport(PROJECT_DISK_CAP_BYTES, used, by_directory)
+    by_directory = {"root_files": 0, **dict.fromkeys(COUNTED_DIRS, 0), "other_files": 0}
+    buckets = {Path(name): name for name in COUNTED_DIRS}
+    if not base.is_symlink():
+        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+            current = Path(dirpath)
+            dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
+            relative = current.relative_to(base)
+            if relative == Path("."):
+                bucket = "root_files"
+            else:
+                bucket = next(
+                    (buckets[parent] for parent in (relative, *relative.parents) if parent in buckets),
+                    "other_files",
+                )
+            for name in filenames:
+                candidate = current / name
+                if not candidate.is_symlink():
+                    by_directory[bucket] += _file_bytes(candidate)
+    return DiskReport(PROJECT_DISK_CAP_BYTES, sum(by_directory.values()), by_directory)
 
 
 def assert_room(additional_bytes: int, root: Path | None = None) -> DiskReport:
