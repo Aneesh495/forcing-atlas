@@ -150,10 +150,9 @@ class TimeAxis:
         relabeled onto the historical era.
         """
 
-        dates = self.to_dates()
         if self.bounds is None:
             years = []
-            for date in dates:
+            for date in self.to_dates():
                 if date.month != 1 or date.day != 1:
                     raise CalendarError(
                         "annual year labels require January 1 stamps or explicit year bounds"
@@ -162,10 +161,15 @@ class TimeAxis:
             return np.asarray(years, dtype=np.int64)
         bound_days = self.bound_day_numbers()
         assert bound_days is not None
+        # The bounds label the interval; a midpoint need not be at midnight.
+        # Allow tiny floating-point conversion error, not a sub-day boundary.
+        rounded = np.rint(bound_days)
+        if not np.allclose(bound_days, rounded, rtol=0, atol=1e-9):
+            raise CalendarError("annual bounds must fall at midnight")
         years = []
-        for index, date in enumerate(dates):
-            start = day_number_to_date(int(round(bound_days[index, 0])), self.spec.epoch, self.calendar)
-            end = day_number_to_date(int(round(bound_days[index, 1])), self.spec.epoch, self.calendar)
+        for lower, upper in rounded:
+            start = day_number_to_date(int(lower), self.spec.epoch, self.calendar)
+            end = day_number_to_date(int(upper), self.spec.epoch, self.calendar)
             width = date_to_day_number(end, start, self.calendar)
             if width != days_in_year(start.year, self.calendar):
                 raise CalendarError(
