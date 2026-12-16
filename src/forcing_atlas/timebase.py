@@ -68,6 +68,13 @@ def parse_time_unit(text: str) -> TimeUnitSpec:
     # until a caller has a real need for it.
     clock = rest.split()[1:]
     if clock:
+        zero_zones = {"z", "utc", "gmt", "0", "+0", "-0", "+00", "-00",
+                      "+0000", "-0000", "+00:00", "-00:00"}
+        if len(clock) > 2 or (len(clock) == 2 and clock[1] not in zero_zones):
+            raise CalendarError(
+                f"unsupported time zone or trailing fields in {text!r}; "
+                "use a midnight epoch with no offset"
+            )
         clock_text = clock[0]
         parts = clock_text.split(":")
         try:
