@@ -8,6 +8,7 @@ fraction decides whether the year is reported or left missing.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -76,12 +77,10 @@ def parse_time_unit(text: str) -> TimeUnitSpec:
                 "use a midnight epoch with no offset"
             )
         clock_text = clock[0]
-        parts = clock_text.split(":")
-        try:
-            numbers = [float(part) for part in parts]
-        except ValueError as exc:
-            raise CalendarError(f"illegal clock in time unit {text!r}") from exc
-        if any(number != 0.0 for number in numbers):
+        clock_pattern = r"[0-9]{1,2}:[0-9]{1,2}(?::[0-9]{1,2}(?:\.[0-9]+)?)?"
+        if re.fullmatch(clock_pattern, clock_text) is None:
+            raise CalendarError(f"illegal clock in time unit {text!r}")
+        if any(digit in "123456789" for digit in clock_text):
             raise CalendarError(
                 f"nonzero clock offset in {text!r} is not supported; use a midnight epoch"
             )
