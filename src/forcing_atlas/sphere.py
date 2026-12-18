@@ -17,6 +17,11 @@ from forcing_atlas.constants import EARTH_RADIUS_M
 from forcing_atlas.errors import GridError
 
 
+def _validate_radius(radius_m: float) -> None:
+    if not math.isfinite(radius_m) or radius_m <= 0.0:
+        raise GridError("radius must be finite and positive")
+
+
 def radians(degrees: np.ndarray | float) -> np.ndarray:
     return np.deg2rad(np.asarray(degrees, dtype=np.float64))
 
@@ -47,6 +52,8 @@ def unit_to_lonlat(vectors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     array = np.asarray(vectors, dtype=np.float64)
     if array.shape[-1] != 3:
         raise GridError("unit vectors must end with a length-3 axis")
+    if np.any(~np.isfinite(array)):
+        raise GridError("unit vectors must be finite")
     norm = np.linalg.norm(array, axis=-1)
     if np.any(norm <= 0.0):
         raise GridError("zero vector has no longitude")
@@ -65,8 +72,7 @@ def great_circle_distance_m(
 ) -> float:
     """Central angle via atan2 of the cross and dot product, then times radius."""
 
-    if radius_m <= 0.0:
-        raise GridError("radius must be positive")
+    _validate_radius(radius_m)
     a = lonlat_to_unit(np.array(lon0), np.array(lat0))
     b = lonlat_to_unit(np.array(lon1), np.array(lat1))
     cross = np.linalg.norm(np.cross(a, b))
@@ -94,6 +100,8 @@ def spherical_excess(lon_deg: np.ndarray, lat_deg: np.ndarray) -> float:
     lat = np.deg2rad(np.asarray(lat_deg, dtype=np.float64).reshape(-1))
     if lon.size != lat.size or lon.size < 3:
         raise GridError("a spherical polygon needs at least three vertices")
+    if np.any(~np.isfinite(lon)) or np.any(~np.isfinite(lat)):
+        raise GridError("polygon coordinates must be finite")
     if np.any(lat < -math.pi / 2.0) or np.any(lat > math.pi / 2.0):
         raise GridError("polygon latitude outside the sphere")
     total = 0.0
@@ -121,8 +129,7 @@ def spherical_polygon_area_m2(
     complement if the winding were reversed.
     """
 
-    if radius_m <= 0.0:
-        raise GridError("radius must be positive")
+    _validate_radius(radius_m)
     excess = spherical_excess(lon_deg, lat_deg)
     magnitude = abs(excess)
     if magnitude >= 2.0 * math.pi:
@@ -182,12 +189,13 @@ def longitude_width_deg(lon_west: float, lon_east: float) -> float:
 def band_area_m2(lat_south: float, lat_north: float, radius_m: float = EARTH_RADIUS_M) -> float:
     """Exact area of a full latitude band. This is the analytical hemisphere check."""
 
+    if not math.isfinite(lat_south) or not math.isfinite(lat_north):
+        raise GridError("band boundaries must be finite")
     if lat_north <= lat_south:
         raise GridError("band north must exceed band south")
     if lat_south < -90.0 or lat_north > 90.0:
         raise GridError("band outside [-90, 90]")
-    if radius_m <= 0.0:
-        raise GridError("radius must be positive")
+    _validate_radius(radius_m)
     return (
         radius_m
         * radius_m
@@ -202,4 +210,5 @@ def hemisphere_area_m2(radius_m: float = EARTH_RADIUS_M) -> float:
 
 
 def globe_area_m2(radius_m: float = EARTH_RADIUS_M) -> float:
+    _validate_radius(radius_m)
     return 4.0 * math.pi * radius_m * radius_m
