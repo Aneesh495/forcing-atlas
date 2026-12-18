@@ -35,6 +35,8 @@ from forcing_atlas.sphere import (
     hemisphere_area_m2,
     longitude_width_deg,
     rectangle_area_from_excess,
+    spherical_polygon_area_m2,
+    unit_to_lonlat,
 )
 
 
@@ -231,3 +233,22 @@ def test_constant_global_mean_ignores_a_hole() -> None:
     assert mean == pytest.approx(1.5)
     polar_band = band_area_m2(-90.0, grid.lat_bounds[0, 1])
     assert coverage == pytest.approx(1.0 - polar_band / globe_area_m2())
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("operation", range(8))
+def test_geodetic_geometry_rejects_nonfinite_input(bad: float, operation: int) -> None:
+    polygon_lon = np.array([0.0, 10.0, 0.0])
+    polygon_lat = np.array([0.0, 0.0, 5.0])
+    invalid_inputs = (
+        lambda: unit_to_lonlat(np.array([1.0, 0.0, bad])),
+        lambda: spherical_polygon_area_m2(np.array([0.0, bad, 0.0]), polygon_lat),
+        lambda: spherical_polygon_area_m2(polygon_lon, np.array([0.0, 0.0, bad])),
+        lambda: spherical_polygon_area_m2(polygon_lon, polygon_lat, bad),
+        lambda: great_circle_distance_m(0.0, 0.0, 10.0, 10.0, bad),
+        lambda: band_area_m2(-10.0, 10.0, bad),
+        lambda: band_area_m2(-10.0, bad),
+        lambda: globe_area_m2(bad),
+    )
+    with pytest.raises(GridError, match="finite"):
+        invalid_inputs[operation]()
