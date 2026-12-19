@@ -150,5 +150,18 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
+def run(argv: list[str] | None = None) -> int:
+    """Run the command line, reporting expected failures as one line on stderr."""
+    from forcing_atlas.errors import ForcingAtlasError
+
+    try:
+        return main(argv)
+    except (ForcingAtlasError, OSError) as error:
+        # Missing inputs and unreadable files are user-facing conditions,
+        # such as running calibrate before acquire. Print the reason, not a traceback.
+        print(f"forcing-atlas: {error}", file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())
