@@ -2,9 +2,11 @@
 
 import unittest
 
+import numpy as np
+
 from forcing_atlas.calendars import CivilDate
 from forcing_atlas.errors import CalendarError
-from forcing_atlas.timebase import parse_time_unit
+from forcing_atlas.timebase import align_annual, parse_time_unit
 
 
 class EpochTimezoneTest(unittest.TestCase):
@@ -32,3 +34,19 @@ class EpochTimezoneTest(unittest.TestCase):
                 parsed = parse_time_unit(f"days since 1850-01-01{suffix}")
                 self.assertEqual(parsed.epoch, CivilDate(1850, 1, 1))
                 self.assertEqual(parsed.days_per_unit, 1.0)
+
+class AnnualAlignmentTest(unittest.TestCase):
+    def test_requires_one_dimensional_year_value_pairs(self):
+        with self.assertRaisesRegex(CalendarError, "one-dimensional"):
+            align_annual([[2001]], [[1.0]], [[2001]], [[2.0]])
+
+    def test_rejects_duplicate_years_in_either_series(self):
+        for left, right in (([2001, 2001], [2001]), ([2001], [2001, 2001])):
+            with self.subTest(left=left, right=right):
+                with self.assertRaisesRegex(CalendarError, "duplicate years"):
+                    align_annual(left, [1.0] * len(left), right, [2.0] * len(right))
+
+    def test_keeps_left_order_and_does_not_fill_gaps(self):
+        result = align_annual([2003, 2002, 2001], [3, 2, 1], [2001, 2003], [10, 30])
+        for actual, expected in zip(result, ([2003, 2001], [3, 1], [30, 10]), strict=True):
+            np.testing.assert_array_equal(actual, expected)
