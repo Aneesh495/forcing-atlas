@@ -267,16 +267,20 @@ def align_annual(
     right_years: np.ndarray,
     right_values: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Inner join on integer year. No interpolation and no zero fill."""
+    """Inner join on unique integer years, in left-series order."""
 
     left_y = np.asarray(left_years, dtype=np.int64)
     right_y = np.asarray(right_years, dtype=np.int64)
     left_v = np.asarray(left_values, dtype=np.float64)
     right_v = np.asarray(right_values, dtype=np.float64)
-    if left_y.shape != left_v.shape or right_y.shape != right_v.shape:
-        raise CalendarError("years and values must pair")
+    if (left_y.ndim != 1 or right_y.ndim != 1
+            or left_y.shape != left_v.shape or right_y.shape != right_v.shape):
+        raise CalendarError("years and values must be paired one-dimensional series")
     if left_y.size == 0 or right_y.size == 0:
         raise MissingDataError("cannot align an empty annual series")
+    for side, labels in (("left", left_y), ("right", right_y)):
+        if np.unique(labels).size != labels.size:
+            raise CalendarError(f"{side} annual series contains duplicate years")
     right_map = {int(year): float(value) for year, value in zip(right_y.tolist(), right_v.tolist(), strict=True)}
     years: list[int] = []
     a_vals: list[float] = []
