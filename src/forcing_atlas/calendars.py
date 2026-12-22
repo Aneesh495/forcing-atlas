@@ -113,14 +113,13 @@ def _ordinal_from_year_zero(date: CivilDate, calendar: CalendarKind) -> int:
 
     date.validate(calendar)
     year = date.year
-    if year >= 0:
-        days = 0
-        for cursor in range(0, year):
-            days += days_in_year(cursor, calendar)
+    if calendar is CalendarKind.PROLEPTIC_GREGORIAN:
+        cycles, remainder = divmod(year, 400)
+        # Count leap years in [0, remainder): year zero is included.
+        leaps = (remainder + 3) // 4 - (remainder + 99) // 100 + (remainder + 399) // 400
+        days = cycles * 146097 + remainder * 365 + leaps
     else:
-        days = 0
-        for cursor in range(year, 0):
-            days -= days_in_year(cursor, calendar)
+        days = year * days_in_year(0, calendar)
     for month in range(1, date.month):
         days += month_length(year, month, calendar)
     days += date.day - 1
@@ -128,19 +127,16 @@ def _ordinal_from_year_zero(date: CivilDate, calendar: CalendarKind) -> int:
 
 
 def _date_from_ordinal(ordinal: int, calendar: CalendarKind) -> CivilDate:
-    remaining = ordinal
-    year = 0
-    if remaining >= 0:
-        while True:
-            width = days_in_year(year, calendar)
-            if remaining < width:
-                break
+    if calendar is CalendarKind.PROLEPTIC_GREGORIAN:
+        # Floor division works on either side of year zero. At most one
+        # 400-year cycle needs decoding, regardless of distance from epoch.
+        cycles, remaining = divmod(ordinal, 146097)
+        year = cycles * 400
+        while remaining >= (width := days_in_year(year, calendar)):
             remaining -= width
             year += 1
     else:
-        while remaining < 0:
-            year -= 1
-            remaining += days_in_year(year, calendar)
+        year, remaining = divmod(ordinal, days_in_year(0, calendar))
     month = 1
     while True:
         width = month_length(year, month, calendar)
