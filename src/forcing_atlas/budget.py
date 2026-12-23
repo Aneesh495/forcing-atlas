@@ -11,6 +11,7 @@ A write that would cross the cap raises BudgetError before the bytes land.
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,15 +38,21 @@ def project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _scan_error(error: OSError) -> None:
+    raise BudgetError(f"unable to measure project storage: {error}") from error
+
+
 def _file_bytes(path: Path) -> int:
     try:
-        stat = path.stat()
-    except OSError:
+        info = path.lstat()
+    except FileNotFoundError:
         return 0
-    if not stat.st_mode & 0o100000:
+    except OSError as error:
+        _scan_error(error)
+    if not stat.S_ISREG(info.st_mode):
         # Not a regular file. Directories and symlinks contribute nothing here.
         return 0
-    return int(stat.st_size)
+    return int(info.st_size)
 
 
 def directory_bytes(root: Path) -> int:
@@ -56,7 +63,7 @@ def directory_bytes(root: Path) -> int:
     if root.is_file():
         return _file_bytes(root)
     total = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=_scan_error):
         current = Path(dirpath)
         dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
         for name in filenames:
@@ -90,22 +97,23 @@ def measure(root: Path | None = None) -> DiskReport:
     base = root or project_root()
     by_directory = {"root_files": 0, **dict.fromkeys(COUNTED_DIRS, 0), "other_files": 0}
     buckets = {Path(name): name for name in COUNTED_DIRS}
-    if not base.is_symlink():
-        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
-            current = Path(dirpath)
-            dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
-            relative = current.relative_to(base)
-            if relative == Path("."):
-                bucket = "root_files"
-            else:
-                bucket = next(
-                    (buckets[parent] for parent in (relative, *relative.parents) if parent in buckets),
-                    "other_files",
-                )
-            for name in filenames:
-                candidate = current / name
-                if not candidate.is_symlink():
-                    by_directory[bucket] += _file_bytes(candidate)
+    if base.is_symlink() or not base.is_dir():
+        raise BudgetError(f"project storage root must be a real directory: {base}")
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False, onerror=_scan_error):
+        current = Path(dirpath)
+        dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
+        relative = current.relative_to(base)
+        if relative == Path("."):
+            bucket = "root_files"
+        else:
+            bucket = next(
+                (buckets[parent] for parent in (relative, *relative.parents) if parent in buckets),
+                "other_files",
+            )
+        for name in filenames:
+            candidate = current / name
+            if not candidate.is_symlink():
+                by_directory[bucket] += _file_bytes(candidate)
     return DiskReport(PROJECT_DISK_CAP_BYTES, sum(by_directory.values()), by_directory)
 
 
@@ -124,6 +132,8 @@ def assert_room(additional_bytes: int, root: Path | None = None) -> DiskReport:
 def assert_stage_budget(used_bytes: int, stage_cap_bytes: int, stage: str) -> None:
     """A stage cap is tighter than the project cap and is declared before the run."""
 
+    if used_bytes < 0:
+        raise BudgetError(f"{stage} used bytes cannot be negative")
     if stage_cap_bytes <= 0:
         raise BudgetError(f"{stage} stage cap must be positive")
     if used_bytes > stage_cap_bytes:
