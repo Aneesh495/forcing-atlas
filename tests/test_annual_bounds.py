@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 
 from forcing_atlas.calendars import CalendarKind
-from forcing_atlas.errors import CalendarError
+from forcing_atlas.errors import CalendarError, ContractError
+from forcing_atlas.baselines import persistence_forecast
 from forcing_atlas.timebase import TimeAxis, parse_time_unit
 
 
@@ -29,3 +30,16 @@ def test_half_day_bounds_do_not_round_to_calendar_year():
     )
     with pytest.raises(CalendarError, match="midnight"):
         axis.years_if_annual()
+
+
+def test_persistence_does_not_treat_a_missing_year_as_a_one_year_lag():
+    result = persistence_forecast(np.array([2000, 2001, 2003, 2004]),
+                                  np.array([1., 2., 100., 101.]), 2001, 2004)
+    np.testing.assert_equal(result.prediction, [np.nan, 1., np.nan, 100.])
+    assert result.holdout_rmse == 1.
+
+
+@pytest.mark.parametrize("years", [[2000, 2000], [2001, 2000], [2000.5, 2001.5]])
+def test_persistence_rejects_nonincreasing_or_fractional_years(years):
+    with pytest.raises(ContractError):
+        persistence_forecast(np.array(years), np.array([1., 2.]), 2000, 2001)
