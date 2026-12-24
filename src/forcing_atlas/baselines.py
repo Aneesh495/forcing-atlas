@@ -39,10 +39,19 @@ def persistence_forecast(years: np.ndarray, observed: np.ndarray, train_end: int
     also in the holdout. That is the persistence forecast. It is not a fit.
     """
 
-    time = np.asarray(years, dtype=np.int64)
+    raw_years = np.asarray(years)
     values = np.asarray(observed, dtype=np.float64)
+    if (raw_years.ndim != 1 or raw_years.size == 0 or values.shape != raw_years.shape
+            or raw_years.dtype.kind not in "iuf" or not np.all(np.isfinite(raw_years))
+            or np.any(raw_years != np.floor(raw_years))
+            or np.any(raw_years < -(2**62)) or np.any(raw_years > 2**62)):
+        raise ContractError("persistence requires aligned finite integer years")
+    time = raw_years.astype(np.int64)
+    if np.any(time[1:] <= time[:-1]):
+        raise ContractError("persistence years must be strictly increasing")
     prediction = np.full(time.shape, np.nan)
-    prediction[1:] = values[:-1]
+    consecutive = time[1:] == time[:-1] + 1
+    prediction[1:] = np.where(consecutive, values[:-1], np.nan)
     return SeriesBaseline(
         "persistence_lag1",
         time,
