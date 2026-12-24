@@ -133,3 +133,17 @@ def test_nan_survives_conversion() -> None:
     values = convert_numeric(np.array([np.nan, 1.0]), get_unit("ZJ"), get_unit("J"))
     assert np.isnan(values[0])
     assert values[1] == pytest.approx(1.0e21)
+
+
+def test_finite_mean_does_not_overflow_or_cancel_small_residuals():
+    unit=get_unit("K_anomaly")
+    q=Quantity(np.array([1e308,1e308,np.nan]),unit)
+    assert q.mean_finite()==pytest.approx(1e308)
+    q=Quantity(np.array([1e308,1.,-1e308]),unit)
+    assert q.mean_finite()==pytest.approx(1./3.)
+    q=Quantity(np.array([1e308,1e308,-1e308,-1e308,1.]),unit)
+    assert q.mean_finite()==pytest.approx(.2)
+    tiny=np.nextafter(0.,1.)
+    assert Quantity(np.array([tiny,tiny]),unit).mean_finite()==tiny
+    with pytest.raises(UnitError):
+        Quantity(np.array([np.nan,np.inf]),unit).mean_finite()

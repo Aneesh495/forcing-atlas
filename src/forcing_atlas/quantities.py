@@ -8,6 +8,7 @@ Missing values stay NaN through every operation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import fsum
 
 import numpy as np
 
@@ -77,7 +78,15 @@ class Quantity:
         finite = self.values[np.isfinite(self.values)]
         if finite.size == 0:
             raise UnitError(f"no finite values in {self.unit.name} quantity")
-        return float(np.mean(finite))
+        count = finite.size
+        # fsum retains small residuals after cancellation. If even the
+        # intermediate sum exceeds binary64 range, normalize by the largest
+        # magnitude before summation; the mean of finite terms stays bounded.
+        try:
+            return fsum(finite) / count
+        except OverflowError:
+            scale = float(np.max(np.abs(finite)))
+            return (fsum(float(value) / scale for value in finite) / count) * scale
 
 
 def _add(left: Quantity, right: Quantity, sign: float) -> Quantity:
