@@ -4,9 +4,9 @@ import unittest
 
 import numpy as np
 
-from forcing_atlas.calendars import CivilDate
+from forcing_atlas.calendars import CivilDate, CalendarKind
 from forcing_atlas.errors import CalendarError
-from forcing_atlas.timebase import align_annual, parse_time_unit
+from forcing_atlas.timebase import align_annual, parse_time_unit, annualize_monthly, window_mean, month_weight_vector
 
 
 class EpochTimezoneTest(unittest.TestCase):
@@ -50,3 +50,27 @@ class AnnualAlignmentTest(unittest.TestCase):
         result = align_annual([2003, 2002, 2001], [3, 2, 1], [2001, 2003], [10, 30])
         for actual, expected in zip(result, ([2003, 2001], [3, 1], [30, 10]), strict=True):
             np.testing.assert_array_equal(actual, expected)
+
+
+class IntegralLabelsTest(unittest.TestCase):
+    def test_rejects_fractional_and_non_numeric_labels_before_coercion(self):
+        kind = CalendarKind.NOLEAP
+        for bad in (2001.5, True, "2001", float("nan"), float("inf"), 2**63):
+            with self.subTest(bad=bad):
+                with self.assertRaises(CalendarError):
+                    align_annual([bad], [1], [2001], [2])
+                with self.assertRaises(CalendarError):
+                    window_mean([bad], [1], 2001, 2001)
+        for bad in (1.5, True, "1", float("nan"), 2**63):
+            with self.subTest(bad_month=bad):
+                with self.assertRaises(CalendarError):
+                    annualize_monthly([1], [2001], [bad], kind, min_coverage=.01)
+                with self.assertRaises(CalendarError):
+                    month_weight_vector(2001, [bad], kind)
+
+    def test_finite_whole_numeric_labels_remain_valid(self):
+        years, a, b = align_annual([2001.0], [1], np.array([2001], dtype=np.uint64), [2])
+        np.testing.assert_array_equal(years, [2001])
+        np.testing.assert_array_equal(a, [1])
+        np.testing.assert_array_equal(b, [2])
+        np.testing.assert_array_equal(month_weight_vector(2001, [1.0, 2.0], CalendarKind.NOLEAP), [31, 28])

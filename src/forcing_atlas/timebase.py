@@ -200,6 +200,21 @@ def monthly_axis(start: CivilDate, count: int, calendar: CalendarKind) -> TimeAx
     return TimeAxis(values, spec, calendar, bounds)
 
 
+def _integral_labels(values: np.ndarray, label: str) -> np.ndarray:
+    """Validate labels before conversion; fractional values must not be truncated."""
+    raw = np.asarray(values)
+    if raw.dtype.kind in "iu":
+        if raw.dtype.kind == "u" and np.any(raw > np.iinfo(np.int64).max):
+            raise CalendarError(f"{label} exceed signed integer range")
+    elif raw.dtype.kind == "f":
+        if (np.any(~np.isfinite(raw)) or np.any(raw != np.trunc(raw))
+                or np.any(raw < -(2**63)) or np.any(raw >= 2**63)):
+            raise CalendarError(f"{label} must be finite representable integer labels")
+    else:
+        raise CalendarError(f"{label} must be numeric integer labels")
+    return raw.astype(np.int64)
+
+
 def annualize_monthly(
     values: np.ndarray,
     years: np.ndarray,
@@ -219,8 +234,8 @@ def annualize_monthly(
     if not 0.0 < min_coverage <= 1.0:
         raise CalendarError("min_coverage must be in (0, 1]")
     series = np.asarray(values, dtype=np.float64)
-    year_arr = np.asarray(years, dtype=np.int64)
-    month_arr = np.asarray(months, dtype=np.int64)
+    year_arr = _integral_labels(years, "years")
+    month_arr = _integral_labels(months, "months")
     if series.shape != year_arr.shape or series.shape != month_arr.shape:
         raise CalendarError("values, years, and months must share a shape")
     if series.ndim != 1:
@@ -269,8 +284,8 @@ def align_annual(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Inner join on unique integer years, in left-series order."""
 
-    left_y = np.asarray(left_years, dtype=np.int64)
-    right_y = np.asarray(right_years, dtype=np.int64)
+    left_y = _integral_labels(left_years, "left years")
+    right_y = _integral_labels(right_years, "right years")
     left_v = np.asarray(left_values, dtype=np.float64)
     right_v = np.asarray(right_values, dtype=np.float64)
     if (left_y.ndim != 1 or right_y.ndim != 1
@@ -312,7 +327,7 @@ def window_mean(years: np.ndarray, values: np.ndarray, start_year: int, end_year
         raise CalendarError("window ends before it starts")
     if not 0.0 < min_fraction <= 1.0:
         raise CalendarError("min_fraction must be in (0, 1]")
-    year_arr = np.asarray(years, dtype=np.int64)
+    year_arr = _integral_labels(years, "years")
     value_arr = np.asarray(values, dtype=np.float64)
     if year_arr.ndim != 1 or year_arr.shape != value_arr.shape:
         raise CalendarError("baseline years and values must be paired one-dimensional series")
@@ -339,7 +354,7 @@ def month_weight_vector(year: int, months: np.ndarray, calendar: CalendarKind) -
     """Day weights for an explicit list of months in one year."""
 
     out = np.empty(len(months), dtype=np.float64)
-    for index, month in enumerate(np.asarray(months, dtype=np.int64).tolist()):
+    for index, month in enumerate(_integral_labels(months, "months").tolist()):
         out[index] = float(month_length(year, int(month), calendar))
     return out
 
