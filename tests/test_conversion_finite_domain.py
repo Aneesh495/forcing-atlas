@@ -31,3 +31,14 @@ class ConversionFiniteDomainTests(unittest.TestCase):
                                    alpha*math.log1p((close-280.)/280.),places=27)
             with self.assertRaises(UnitError):func(np.array([math.inf]),280.)
             with self.assertRaises(UnitError):func(np.array([-1.]),280.)
+
+    def test_energy_flux_conversion_keeps_representable_extreme_results(self):
+        radius=1.
+        actual=zj_per_year_to_w_m2(np.array([1e300,-1e300,math.nan]),radius_m=radius,year_seconds=1e300)
+        self.assertTrue(np.isfinite(actual[:2]).all())
+        np.testing.assert_allclose(actual[:2],[1e21/(4*math.pi),-1e21/(4*math.pi)],rtol=1e-15)
+        self.assertTrue(np.isnan(actual[2]))
+        out=w_m2_to_zj_per_year(np.array([1e300]),radius_m=radius,year_seconds=1e20)
+        self.assertAlmostEqual(out[0]/1e300,4*math.pi/10)
+        tiny=w_m2_to_zj_per_year(np.array([1e-300]),radius_m=1e-50,year_seconds=1e300)
+        self.assertAlmostEqual(tiny[0]/1e-120,4*math.pi/10)

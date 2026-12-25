@@ -36,6 +36,22 @@ def earth_surface_area_m2(radius_m: float = EARTH_RADIUS_M) -> float:
     return area
 
 
+def _multiply_ratio(values: np.ndarray, numerator: tuple[float, ...],
+                    denominator: tuple[float, ...]) -> np.ndarray:
+    """Keep powers of two separate so finite final results survive intermediate overflow."""
+    mantissa, exponent = np.frexp(np.asarray(values, dtype=np.float64))
+    for factor in numerator:
+        fraction, power = math.frexp(factor)
+        mantissa = mantissa * fraction
+        exponent = exponent + power
+    for factor in denominator:
+        fraction, power = math.frexp(factor)
+        mantissa = mantissa / fraction
+        exponent = exponent - power
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        return np.ldexp(mantissa, exponent)
+
+
 def zj_per_year_to_w_m2(
     zj_per_year: np.ndarray,
     *,
@@ -49,9 +65,7 @@ def zj_per_year_to_w_m2(
 
     _positive_factor(year_seconds, "Year length")
     area = earth_surface_area_m2(radius_m)
-    joule_per_year = np.asarray(zj_per_year, dtype=np.float64) * 1.0e21
-    watts = joule_per_year / year_seconds
-    return watts / area
+    return _multiply_ratio(zj_per_year, (1.0e21,), (year_seconds, area))
 
 
 def w_m2_to_zj_per_year(
@@ -62,8 +76,7 @@ def w_m2_to_zj_per_year(
 ) -> np.ndarray:
     _positive_factor(year_seconds, "Year length")
     area = earth_surface_area_m2(radius_m)
-    joule = np.asarray(flux, dtype=np.float64) * area * year_seconds
-    return joule / 1.0e21
+    return _multiply_ratio(flux, (area, year_seconds), (1.0e21,))
 
 
 def co2_mass_to_carbon_mass(gtco2: np.ndarray) -> np.ndarray:
