@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from numbers import Integral
+from operator import index
 
 from forcing_atlas.errors import CalendarError
 
@@ -155,14 +157,23 @@ def date_to_day_number(date: CivilDate, epoch: CivilDate, calendar: CalendarKind
     return _ordinal_from_year_zero(date, calendar) - _ordinal_from_year_zero(epoch, calendar)
 
 
+def _integer_offset(value: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise CalendarError("calendar offset must be an integer")
+    try:
+        return index(value)
+    except TypeError as exc:
+        raise CalendarError("calendar offset must be an integer") from exc
+
+
 def day_number_to_date(day_number: int, epoch: CivilDate, calendar: CalendarKind) -> CivilDate:
     origin = _ordinal_from_year_zero(epoch, calendar)
-    return _date_from_ordinal(origin + int(day_number), calendar)
+    return _date_from_ordinal(origin + _integer_offset(day_number), calendar)
 
 
 def add_days(date: CivilDate, days: int, calendar: CalendarKind) -> CivilDate:
     number = date_to_day_number(date, CivilDate(0, 1, 1), calendar)
-    return day_number_to_date(number + int(days), CivilDate(0, 1, 1), calendar)
+    return day_number_to_date(number + _integer_offset(days), CivilDate(0, 1, 1), calendar)
 
 
 def add_months(date: CivilDate, months: int, calendar: CalendarKind) -> CivilDate:
@@ -174,7 +185,7 @@ def add_months(date: CivilDate, months: int, calendar: CalendarKind) -> CivilDat
     """
 
     date.validate(calendar)
-    index = date.year * 12 + (date.month - 1) + int(months)
+    index = date.year * 12 + (date.month - 1) + _integer_offset(months)
     year = index // 12
     month = index % 12 + 1
     # Python floor division already handles negative indexes for year 0 and below
