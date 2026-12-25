@@ -1,0 +1,33 @@
+import math
+import unittest
+import numpy as np
+from forcing_atlas.conversions import (
+    earth_surface_area_m2, zj_per_year_to_w_m2, w_m2_to_zj_per_year,
+    ppm_co2_to_gtc, gtc_to_ppm_co2, co2_erf_from_concentration,
+    myhre_1998_co2_forcing, rainfall_mm_day_to_kg_m2_s,
+)
+from forcing_atlas.errors import UnitError
+
+class ConversionFiniteDomainTests(unittest.TestCase):
+    def test_nonfinite_and_nonpositive_physical_factors_rejected(self):
+        pairs=[(earth_surface_area_m2,{"radius_m":math.inf}),
+               (zj_per_year_to_w_m2,{"zj_per_year":np.array([1.]),"year_seconds":0.}),
+               (w_m2_to_zj_per_year,{"flux":np.array([1.]),"year_seconds":math.nan}),
+               (ppm_co2_to_gtc,{"ppm":np.array([1.]),"gtc_per_ppm":math.nan}),
+               (gtc_to_ppm_co2,{"gtc":np.array([1.]),"gtc_per_ppm":math.inf}),
+               (co2_erf_from_concentration,{"concentration_ppm":np.array([280.]),"reference_ppm":math.nan}),
+               (co2_erf_from_concentration,{"concentration_ppm":np.array([280.]),"reference_ppm":280.,"doubling_erf_w_m2":math.inf}),
+               (rainfall_mm_day_to_kg_m2_s,{"mm_per_day":np.array([1.]),"water_density_kg_m3":math.nan})]
+        for func,kwargs in pairs:
+            with self.subTest(func=func.__name__), self.assertRaises(UnitError):func(**kwargs)
+
+    def test_log_ratio_does_not_overflow_and_nan_preserved(self):
+        for func,alpha in [(co2_erf_from_concentration,3.93/math.log(2)),(myhre_1998_co2_forcing,5.35)]:
+            self.assertAlmostEqual(func(np.array([1e300]),1e-300)[0],alpha*(math.log(1e300)-math.log(1e-300)))
+            self.assertAlmostEqual(func(np.array([1e-300]),1e300)[0],alpha*(math.log(1e-300)-math.log(1e300)))
+            self.assertTrue(np.isnan(func(np.array([math.nan]),280.)[0]))
+            close=np.nextafter(280.,np.inf)
+            self.assertAlmostEqual(func(np.array([close]),280.)[0],
+                                   alpha*math.log1p((close-280.)/280.),places=27)
+            with self.assertRaises(UnitError):func(np.array([math.inf]),280.)
+            with self.assertRaises(UnitError):func(np.array([-1.]),280.)

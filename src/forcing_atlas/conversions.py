@@ -24,10 +24,16 @@ from forcing_atlas.errors import UnitError
 from forcing_atlas.units import Accounting, Species, Unit, get_unit
 
 
+def _positive_factor(value: float, label: str) -> None:
+    if not math.isfinite(value) or value <= 0.0:
+        raise UnitError(f"{label} must be finite and positive")
+
+
 def earth_surface_area_m2(radius_m: float = EARTH_RADIUS_M) -> float:
-    if radius_m <= 0.0:
-        raise UnitError("Earth radius must be positive")
-    return 4.0 * math.pi * radius_m * radius_m
+    _positive_factor(radius_m, "Earth radius")
+    area = 4.0 * math.pi * radius_m * radius_m
+    _positive_factor(area, "Earth surface area")
+    return area
 
 
 def zj_per_year_to_w_m2(
@@ -41,6 +47,7 @@ def zj_per_year_to_w_m2(
     The input is a rate of change of heat content, not the heat content itself.
     """
 
+    _positive_factor(year_seconds, "Year length")
     area = earth_surface_area_m2(radius_m)
     joule_per_year = np.asarray(zj_per_year, dtype=np.float64) * 1.0e21
     watts = joule_per_year / year_seconds
@@ -53,6 +60,7 @@ def w_m2_to_zj_per_year(
     radius_m: float = EARTH_RADIUS_M,
     year_seconds: float = JULIAN_YEAR_SECONDS,
 ) -> np.ndarray:
+    _positive_factor(year_seconds, "Year length")
     area = earth_surface_area_m2(radius_m)
     joule = np.asarray(flux, dtype=np.float64) * area * year_seconds
     return joule / 1.0e21
@@ -74,15 +82,28 @@ def ppm_co2_to_gtc(ppm: np.ndarray, *, gtc_per_ppm: float = GTC_PER_PPM_CO2) -> 
     `gtc_per_ppm` is the declared airborne-carbon factor, default 2.124 GtC ppm-1.
     """
 
-    if gtc_per_ppm <= 0.0:
-        raise UnitError("gtc_per_ppm must be positive")
+    _positive_factor(gtc_per_ppm, "gtc_per_ppm")
     return np.asarray(ppm, dtype=np.float64) * gtc_per_ppm
 
 
 def gtc_to_ppm_co2(gtc: np.ndarray, *, gtc_per_ppm: float = GTC_PER_PPM_CO2) -> np.ndarray:
-    if gtc_per_ppm <= 0.0:
-        raise UnitError("gtc_per_ppm must be positive")
+    _positive_factor(gtc_per_ppm, "gtc_per_ppm")
     return np.asarray(gtc, dtype=np.float64) / gtc_per_ppm
+
+
+def _log_concentration_ratio(concentration_ppm: np.ndarray, reference_ppm: float) -> np.ndarray:
+    _positive_factor(reference_ppm, "CO2 reference concentration")
+    conc = np.asarray(concentration_ppm, dtype=np.float64)
+    if np.any(np.isinf(conc)) or np.any(conc[np.isfinite(conc)] <= 0.0):
+        raise UnitError("CO2 concentration must be positive and finite or missing (NaN)")
+    # Preserve the ordinary direct ratio's local precision, but avoid an
+    # unrepresentable intermediate when the true logarithm remains finite.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        ratio = conc / reference_ppm
+        relative = (conc - reference_ppm) / reference_ppm
+        logarithm = np.where((ratio >= np.finfo(np.float64).tiny) & np.isfinite(ratio),
+                             np.log(ratio), np.log(conc) - math.log(reference_ppm))
+        return np.where(np.abs(relative) <= 0.5, np.log1p(relative), logarithm)
 
 
 def co2_erf_from_concentration(
@@ -98,32 +119,21 @@ def co2_erf_from_concentration(
     the caller sets doubling_erf_w_m2 to 5.35 * ln(2).
     """
 
-    if reference_ppm <= 0.0:
-        raise UnitError("CO2 reference concentration must be positive")
-    if doubling_erf_w_m2 <= 0.0:
-        raise UnitError("CO2 doubling ERF must be positive")
-    conc = np.asarray(concentration_ppm, dtype=np.float64)
-    if np.any(conc[np.isfinite(conc)] <= 0.0):
-        raise UnitError("CO2 concentration must be positive where it is finite")
+    _positive_factor(doubling_erf_w_m2, "CO2 doubling ERF")
     alpha = doubling_erf_w_m2 / math.log(2.0)
-    with np.errstate(invalid="ignore"):
-        return alpha * np.log(conc / reference_ppm)
+    return alpha * _log_concentration_ratio(concentration_ppm, reference_ppm)
 
 
 def myhre_1998_co2_forcing(concentration_ppm: np.ndarray, reference_ppm: float) -> np.ndarray:
     """F = 5.35 ln(C/C_ref), kept as a named comparator rather than the default."""
 
-    if reference_ppm <= 0.0:
-        raise UnitError("CO2 reference concentration must be positive")
-    conc = np.asarray(concentration_ppm, dtype=np.float64)
-    return MYHRE_1998_ALPHA_W_M2 * np.log(conc / reference_ppm)
+    return MYHRE_1998_ALPHA_W_M2 * _log_concentration_ratio(concentration_ppm, reference_ppm)
 
 
 def rainfall_mm_day_to_kg_m2_s(mm_per_day: np.ndarray, *, water_density_kg_m3: float = 1000.0) -> np.ndarray:
     """Depth rate to mass flux. The density is an assumption, default pure water."""
 
-    if water_density_kg_m3 <= 0.0:
-        raise UnitError("water density must be positive")
+    _positive_factor(water_density_kg_m3, "Water density")
     # 1 mm day-1 of water at 1000 kg m-3 is 1 kg m-2 day-1.
     per_day = np.asarray(mm_per_day, dtype=np.float64) * (water_density_kg_m3 / 1000.0)
     return per_day / 86400.0
