@@ -7,8 +7,22 @@ from forcing_atlas.conversions import (
     myhre_1998_co2_forcing, rainfall_mm_day_to_kg_m2_s,
 )
 from forcing_atlas.errors import UnitError
+from forcing_atlas.units import get_unit, convert_numeric
 
 class ConversionFiniteDomainTests(unittest.TestCase):
+    def test_dimensioned_unit_conversion_preserves_representable_target_and_missing(self):
+        with np.errstate(all="raise"):
+            src = get_unit("Gt")
+            values = np.array([1e300, -1e300, np.nan])
+            np.testing.assert_array_equal(convert_numeric(values, src, src), values)
+            converted = convert_numeric(values, src, get_unit("Mt"))
+            np.testing.assert_allclose(converted[:2], [1e303, -1e303], rtol=1e-14)
+            self.assertTrue(np.isnan(converted[2]))
+            with self.assertRaises(UnitError):
+                convert_numeric(values, src, get_unit("kg"))
+            with self.assertRaises(UnitError):
+                convert_numeric(np.array([np.inf]), src, src)
+
     def test_nonfinite_and_nonpositive_physical_factors_rejected(self):
         pairs=[(earth_surface_area_m2,{"radius_m":math.inf}),
                (zj_per_year_to_w_m2,{"zj_per_year":np.array([1.]),"year_seconds":0.}),
