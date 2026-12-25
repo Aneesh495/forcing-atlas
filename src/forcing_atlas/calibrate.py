@@ -36,6 +36,37 @@ class CalibrationWindow:
             raise ContractError("holdout ends before it starts")
 
 
+@dataclass(frozen=True, slots=True)
+class LocalIdentifiability:
+    """Relative singular spectrum of the *undamped* training Jacobian.
+
+    The tolerance is explicit and scale-relative; rank is a local numerical
+    diagnostic, not a proof of global or causal parameter identifiability.
+    """
+    training_observations: int
+    parameter_count: int
+    effective_rank: int
+    relative_singular_values: tuple[float, ...]
+    relative_tolerance: float
+
+
+def summarize_jacobian(jacobian: np.ndarray, *, relative_tolerance: float = 1e-6) -> LocalIdentifiability:
+    data = np.asarray(jacobian, dtype=np.float64)
+    if (data.ndim != 2 or min(data.shape) < 1 or not np.isfinite(data).all()
+            or not np.isfinite(relative_tolerance) or not 0 < relative_tolerance < 1):
+        raise CalibrationError("identifiability requires a finite nonempty matrix and relative tolerance in (0, 1)")
+    rows, columns = data.shape
+    scale = float(np.max(np.abs(data)))
+    if scale == 0:
+        spectrum = np.zeros(columns)
+    else:
+        singular = np.linalg.svd(data / scale, compute_uv=False)
+        spectrum = np.pad(singular / singular[0], (0, columns - singular.size))
+    rank = int(np.count_nonzero(spectrum > relative_tolerance))
+    return LocalIdentifiability(rows, columns, rank, tuple(float(x) for x in spectrum),
+                                float(relative_tolerance))
+
+
 @dataclass(slots=True)
 class CalibrationResult:
     parameters: TwoBoxParameters
@@ -51,6 +82,7 @@ class CalibrationResult:
     sigma_k: float
     evaluations: int
     note: str
+    local_identifiability: LocalIdentifiability | None = None
 
     def weighted_lambda(self) -> tuple[float, float, float]:
         return _weighted_interval(self.particle_parameters[:, 0], self.particle_weights)
@@ -220,6 +252,34 @@ def _levenberg(objective: _Objective, theta: np.ndarray, *, iterations: int = 12
     return current
 
 
+def _local_identifiability(objective: _Objective, theta: np.ndarray) -> LocalIdentifiability:
+    """Finite differences of training residuals before damping or particle weights."""
+    residual = objective.residuals(theta)
+    jacobian = np.empty((residual.size, theta.size))
+    for index in range(theta.size):
+        forward, backward = theta.copy(), theta.copy()
+        forward[index] += 1e-4
+        backward[index] -= 1e-4
+        # Stay in the declared log-parameter prior at a fitted boundary.
+        try:
+            high = objective.residuals(forward)
+        except ContractError:
+            high = None
+        try:
+            low = objective.residuals(backward)
+        except ContractError:
+            low = None
+        if high is not None and low is not None:
+            jacobian[:, index] = (high - low) / (forward[index] - backward[index])
+        elif high is not None:
+            jacobian[:, index] = (high - residual) / (forward[index] - theta[index])
+        elif low is not None:
+            jacobian[:, index] = (residual - low) / (theta[index] - backward[index])
+        else:
+            raise CalibrationError("no feasible local sensitivity direction")
+    return summarize_jacobian(jacobian)
+
+
 def _particles(objective: _Objective, theta: np.ndarray, sigma_k: float, count: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
     generator = np.random.default_rng(seed)
     # Perturb in log space. The spread is a declared prior width, not a result.
@@ -285,6 +345,7 @@ def calibrate_two_box(
     anomaly, offset = _anomaly(simulated, time, window)
     train_residual = anomaly[objective.train] - observed[objective.train]
     holdout_residual = anomaly[objective.holdout] - observed[objective.holdout]
+    identification = _local_identifiability(objective, theta)
     cloud, weights = _particles(objective, theta, sigma_k, particles, seed)
     return CalibrationResult(
         parameters=parameters,
@@ -299,11 +360,14 @@ def calibrate_two_box(
         particle_weights=weights,
         sigma_k=sigma_k,
         evaluations=objective.evaluations,
+        local_identifiability=identification,
         note=(
             "Initial state is a zero anomaly at the start of the spinup forcing, or at the "
             "first scored year when no spinup is supplied. The simulated series is then "
             "shifted to the training-era baseline. Holdout years do not enter the objective, "
             "the baseline, or the weights. Parameters are confined to PARAMETER_PRIOR. "
-            "A training optimum on the prior boundary is not rewritten after seeing the holdout."
+            "A training optimum on the prior boundary is not rewritten after seeing the holdout. "
+            "Local identifiability describes the undamped training-residual Jacobian in log-parameter space, "
+            "not posterior certainty or global identifiability."
         ),
     )
