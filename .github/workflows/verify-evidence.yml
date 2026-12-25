@@ -24,3 +24,5 @@ jobs:
       - run: python -m unittest discover -s tests -p test_time_epoch.py
 
       - run: python -m unittest discover -s tests -p test_conversion_finite_domain.py
+
+      - run: python -m unittest discover -s tests -p test_local_identifiability.py
