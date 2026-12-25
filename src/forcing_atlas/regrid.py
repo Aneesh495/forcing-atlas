@@ -137,7 +137,11 @@ def remap_field(
     full = target_sin[:, None] * target_lon[None, :]
     for sample in range(flat.shape[0]):
         # numerator_jt_it = sum_js sum_is value * lat[jt, js] * lon[it, is]
-        temp = lat_w @ flat[sample]
+        # Only rescale when a finite raw area sum could overflow. Normal
+        # climate values keep the previous arithmetic and missing-cell policy.
+        maximum = float(np.max(np.abs(flat[sample])))
+        scale = maximum if maximum > np.finfo(np.float64).max / (4 * np.pi) else 1.0
+        temp = lat_w @ (flat[sample] / scale)
         numerator = temp @ lon_w.T
         temp_mask = lat_w @ flat_mask[sample]
         covered = temp_mask @ lon_w.T
@@ -153,6 +157,10 @@ def remap_field(
             np.divide(covered, full, out=sample_cov, where=full > 0.0)
             # A target cell with no overlap stays zero under this explicit policy.
             # Coverage still says the cell was empty, so a reader can see the zero.
+        if scale != 1.0:
+            # The normalized area-weighted result is a convex combination
+            # (including explicit zeros). Roundoff must not exceed its bound.
+            sample_out = np.clip(sample_out, -1.0, 1.0) * scale
         out[sample] = sample_out
         coverage[sample] = sample_cov
     return RemapResult(
