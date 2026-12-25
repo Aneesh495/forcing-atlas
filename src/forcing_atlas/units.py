@@ -273,8 +273,10 @@ _u("m/yr", _length() / _time(), 1.0 / JULIAN_YEAR_SECONDS, note="sea-level rate 
 def mixing_ratio(species: Species, prefix: str) -> Unit:
     """Return a species-tagged mole fraction. prefix is ppm, ppb, or ppt."""
 
-    if species is Species.NONE:
+    if not isinstance(species, Species) or species is Species.NONE:
         raise UnitError("a mixing ratio needs a species")
+    if prefix not in ("ppm", "ppb", "ppt"):
+        raise UnitError("a mixing ratio prefix must be ppm, ppb, or ppt")
     base = get_unit(prefix)
     name = f"{prefix}_{species.value}"
     existing = UNITS.get(name)

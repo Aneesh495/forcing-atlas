@@ -7,7 +7,7 @@ from forcing_atlas.conversions import (
     myhre_1998_co2_forcing, rainfall_mm_day_to_kg_m2_s,
 )
 from forcing_atlas.errors import UnitError
-from forcing_atlas.units import get_unit, convert_numeric
+from forcing_atlas.units import get_unit, convert_numeric, mixing_ratio, Species, UNITS
 
 class ConversionFiniteDomainTests(unittest.TestCase):
     def test_dimensioned_unit_conversion_preserves_representable_target_and_missing(self):
@@ -56,3 +56,16 @@ class ConversionFiniteDomainTests(unittest.TestCase):
         self.assertAlmostEqual(out[0]/1e300,4*math.pi/10)
         tiny=w_m2_to_zj_per_year(np.array([1e-300]),radius_m=1e-50,year_seconds=1e300)
         self.assertAlmostEqual(tiny[0]/1e-120,4*math.pi/10)
+
+    def test_mixing_ratio_cannot_relabel_dimensioned_units(self):
+        registry_before = set(UNITS)
+        for name in ("kg", "Gt", "degC", "fraction", "K_anomaly"):
+            with self.subTest(name=name), self.assertRaises(UnitError):
+                mixing_ratio(Species.CO2, name)
+        self.assertEqual(set(UNITS), registry_before)
+        for prefix, scale in (("ppm", 1e-6), ("ppb", 1e-9), ("ppt", 1e-12)):
+            unit = mixing_ratio(Species.CO2, prefix)
+            self.assertTrue(unit.dimension.is_dimensionless())
+            self.assertEqual(unit.scale, scale)
+            self.assertIs(unit.species, Species.CO2)
+            self.assertIs(mixing_ratio(Species.CO2, prefix), unit)
