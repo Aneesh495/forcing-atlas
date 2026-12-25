@@ -321,10 +321,23 @@ def convert_numeric(value: np.ndarray, src: Unit, dst: Unit) -> np.ndarray:
             f"to {dst.name} ({dst.accounting.value}, {dst.species.value})"
         )
     array = np.asarray(value, dtype=np.float64)
-    si = src.si_from_numeric(array)
-    out = dst.numeric_from_si(si)
-    # Preserve NaN exactly rather than letting an offset create a finite number.
-    return np.where(np.isfinite(array), out, np.nan)
+    if np.isinf(array).any():
+        raise UnitError("infinite unit input is not missing data")
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        if src == dst:
+            out = array.copy()
+        elif src.offset == 0 and dst.offset == 0:
+            # Convert mantissas and exponents directly. An intermediate SI
+            # value can overflow even when the target quantity is representable.
+            m, e = np.frexp(array)
+            sm, se = np.frexp(src.scale)
+            dm, de = np.frexp(dst.scale)
+            out = np.ldexp(m * (sm / dm), e + se - de)
+        else:
+            out = dst.numeric_from_si(src.si_from_numeric(array))
+    if np.any(np.isfinite(array) & ~np.isfinite(out)):
+        raise UnitError("unit conversion result is not finite")
+    return np.where(np.isnan(array), np.nan, out)
 
 
 def require_accounting(unit: Unit, accounting: Accounting, purpose: str) -> None:
