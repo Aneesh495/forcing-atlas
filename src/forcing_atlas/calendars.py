@@ -222,6 +222,7 @@ def day_of_year(date: CivilDate, calendar: CalendarKind) -> int:
 
 
 def year_month_day_from_day_of_year(year: int, day_of_year_number: int, calendar: CalendarKind) -> CivilDate:
+    day_of_year_number = _integer_offset(day_of_year_number)
     if day_of_year_number < 1 or day_of_year_number > days_in_year(year, calendar):
         raise CalendarError(
             f"day of year {day_of_year_number} is outside {calendar.value} year {year}"

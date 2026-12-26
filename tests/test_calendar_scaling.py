@@ -33,5 +33,17 @@ class CalendarScalingTests(unittest.TestCase):
             self.assertEqual(day_number_to_date(-1, next_year, calendar), date)
 
 
+    def test_day_of_year_requires_integral_offset(self):
+        from forcing_atlas.errors import CalendarError
+        for calendar in CalendarKind:
+            for invalid in (True, 1.5, 2.0, float("nan")):
+                with self.subTest(calendar=calendar, invalid=invalid):
+                    with self.assertRaises(CalendarError):
+                        calendars.year_month_day_from_day_of_year(0, invalid, calendar)
+            for ordinal in (1, 2, 60, calendars.days_in_year(0, calendar)):
+                date = calendars.year_month_day_from_day_of_year(0, ordinal, calendar)
+                self.assertEqual(calendars.day_of_year(date, calendar), ordinal)
+
+
 if __name__ == "__main__":
     unittest.main()
