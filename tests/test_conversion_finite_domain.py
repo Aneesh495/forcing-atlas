@@ -69,3 +69,16 @@ class ConversionFiniteDomainTests(unittest.TestCase):
             self.assertEqual(unit.scale, scale)
             self.assertIs(unit.species, Species.CO2)
             self.assertIs(mixing_ratio(Species.CO2, prefix), unit)
+
+    def test_rainfall_conversion_retains_finite_extremes(self):
+        with np.errstate(over="raise", invalid="raise", under="ignore"):
+            actual = rainfall_mm_day_to_kg_m2_s(
+                np.array([1e308, -1e308, math.nan, 0.0]), water_density_kg_m3=2000.0)
+            np.testing.assert_allclose(actual[:2], [1e308/43200, -1e308/43200], rtol=1e-15)
+            self.assertTrue(np.isnan(actual[2]))
+            self.assertEqual(actual[3], 0.0)
+            tiny = rainfall_mm_day_to_kg_m2_s(np.array([1e308]), water_density_kg_m3=5e-324)
+            self.assertGreater(tiny[0], 0.0)
+            self.assertAlmostEqual(tiny[0] / 1e-24, (1e308 * 5e-324 / 86400000) / 1e-24)
+            np.testing.assert_allclose(rainfall_mm_day_to_kg_m2_s(np.array([1., 24.])),
+                                       np.array([1., 24.])/86400, rtol=1e-15)
