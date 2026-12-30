@@ -148,8 +148,7 @@ def rainfall_mm_day_to_kg_m2_s(mm_per_day: np.ndarray, *, water_density_kg_m3: f
 
     _positive_factor(water_density_kg_m3, "Water density")
     # 1 mm day-1 of water at 1000 kg m-3 is 1 kg m-2 day-1.
-    per_day = np.asarray(mm_per_day, dtype=np.float64) * (water_density_kg_m3 / 1000.0)
-    return per_day / 86400.0
+    return _multiply_ratio(mm_per_day, (water_density_kg_m3,), (1000.0, 86400.0))
 
 
 def reject_gwp_as_carbon_mass(unit: Unit) -> None:
