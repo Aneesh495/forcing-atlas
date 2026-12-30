@@ -257,6 +257,12 @@ def integrate(
     states = np.empty((count + 1, 2), dtype=np.float64)
     states[0] = state
     identity = np.eye(2)
+    # The exact homogeneous transition depends on parameters and step size,
+    # never the interval's forcing or the evolving state. Reuse it over the
+    # entire trajectory (including every calibration objective evaluation).
+    transition = identity
+    if method == "eigen" and parameters.lambda_w_m2_k != 0.0:
+        transition = matrix_exponential(matrix, dt_years)
     for index, force in enumerate(forcing.tolist()):
         if method == "forward_euler":
             state = state + dt_years * (matrix @ state + column * force)
@@ -267,7 +273,6 @@ def integrate(
         else:
             # Exact on a piecewise-constant step: x1 = exp(A dt) x0 + A^{-1} (exp(A dt) - I) b F
             # when A is invertible. The pure integrator is handled explicitly.
-            transition = matrix_exponential(matrix, dt_years)
             if parameters.lambda_w_m2_k == 0.0:
                 state = np.array(
                     [
